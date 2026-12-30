@@ -134,8 +134,9 @@ function pose(c,t){
   for(const q of['x','y','s','r','o'])b[q]=A[q]+(B[q]-A[q])*e;return b;
 }
 let caixas={},ruido;
-function desenhaClip(x,W,H,c,t,mod={}){
-  const U=Math.min(W,H)/1080,l=t-c.start,p=pose(c,t);let a=p.o*(mod.a??1),dx=mod.dx||0,dy=mod.dy||0,s=p.s*(mod.s??1),r=p.r,texto=1;
+/* posição, tamanho e opacidade num instante: usado no desenho e na saída para a Adobe */
+function gesto(c,t,mod={}){
+  const l=t-c.start,p=pose(c,t);let a=p.o*(mod.a??1),dx=mod.dx||0,dy=mod.dy||0,s=p.s*(mod.s??1),r=p.r,texto=1;
   const an=(A,q,entra)=>{if(!A||A.t==='')return;const e=suave(q);
     if(A.t==='fade')a*=e;else if(A.t==='up'){a*=e;dy+=(1-e)*.07}else if(A.t==='down'){a*=e;dy-=(1-e)*.07}else if(A.t==='left'){a*=e;dx-=(1-e)*.25}else if(A.t==='right'){a*=e;dx+=(1-e)*.25}
     else if(A.t==='zoom'){a*=e;s*=.75+.25*e}else if(A.t==='pop'){a*=lim(q*3,0,1);s*=Math.max(0,mola(q))}else if(A.t==='type')texto=lim(q,0,1)};
@@ -144,6 +145,10 @@ function desenhaClip(x,W,H,c,t,mod={}){
   if(c.fx==='aprox')s*=1+.3*k*q;if(c.fx==='afasta')s*=1+.3*k*(1-q);
   if(c.fx==='tremor'){dx+=Math.sin(l*31)*.008*k;dy+=Math.cos(l*27)*.006*k;r+=Math.sin(l*23)*.8*k;s*=1+.03*k}
   if(c.fx==='pulso')s*=1+.05*k*Math.pow(Math.abs(Math.sin(l*Math.PI*1.1)),6);
+  return{x:p.x,y:p.y,a,dx,dy,s,r,texto,q};
+}
+function desenhaClip(x,W,H,c,t,mod={}){
+  const U=Math.min(W,H)/1080,l=t-c.start,p=gesto(c,t,mod),{a,dx,dy,s,r,texto,q}=p;
   if(c.kind==='adjust'){const f=c.adj;if(temCor(f)){const o=colore(x.canvas,W,H,f);x.save();x.globalAlpha=a;x.drawImage(o,0,0,W,H);x.restore()}if(f.des){x.save();x.globalAlpha=a;x.filter=`blur(${f.des*.4*U}px)`;x.drawImage(x.canvas,0,0);x.restore()}efeito(x,W,H,c,l,U);return}
   if(a<=.002&&c.kind!=='video')return;
   x.save();

@@ -1,5 +1,5 @@
 """Servidor local do Estúdio de vídeo. Só atende este computador."""
-import json, os, re, sys, shutil, mimetypes, unicodedata
+import glob, json, os, re, struct, subprocess, sys, shutil, mimetypes, unicodedata, wave
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import unquote, urlsplit, parse_qs
 
@@ -19,6 +19,60 @@ def livre(pasta, nome):
     while os.path.exists(os.path.join(pasta, n)):
         n = f'{a} {i}{e}'; i += 1
     return n
+
+def local(src):
+    """/midias/x ou /app/marca/x vira caminho real, só dentro dessas pastas"""
+    partes = src.strip('/').split('/')
+    if '..' in partes or partes[0] not in ('midias', 'app'): return None
+    r = os.path.realpath(os.path.join(BASE, *partes))
+    if not os.path.isfile(r) or (partes[0] == 'app' and not r.startswith(os.path.join(BASE, 'app') + os.sep)): return None
+    return r
+
+def ficha(f):
+    """quadros por segundo e canais de som, lidos do próprio arquivo"""
+    e = f.lower().rsplit('.', 1)[-1]
+    if e == 'wav':
+        with wave.open(f) as w: return {'canais': w.getnchannels()}
+    if e not in ('mp4', 'mov', 'm4v', 'm4a'): return {}
+    r = {'canais': 0}
+    with open(f, 'rb') as h:
+        def le(x, n): h.seek(x); return h.read(n)
+        def caixas(a, b):
+            while a + 8 <= b:
+                n, t = struct.unpack('>I4s', le(a, 8)); c = 8
+                if n == 1: n = struct.unpack('>Q', le(a + 8, 8))[0]; c = 16
+                elif n == 0: n = b - a
+                if n < c: return
+                yield t, a + c, min(a + n, b)
+                a += n
+        def acha(a, b, *nomes):
+            for t, x, y in caixas(a, b):
+                if t == nomes[0]: return (x, y) if len(nomes) == 1 else acha(x, y, *nomes[1:])
+        moov = acha(0, os.path.getsize(f), b'moov')
+        for t, x, y in (caixas(*moov) if moov else ()):
+            if t != b'trak': continue
+            hd = acha(x, y, b'mdia', b'hdlr'); md = acha(x, y, b'mdia', b'mdhd'); st = acha(x, y, b'mdia', b'minf', b'stbl')
+            if not (hd and md and st): continue
+            tipo = le(hd[0] + 8, 4)
+            if tipo == b'soun' and not r['canais']:
+                sd = acha(*st, b'stsd'); r['canais'] = max(1, min(2, struct.unpack('>H', le(sd[0] + 32, 2))[0])) if sd else 2
+            tt = acha(*st, b'stts')
+            if tipo == b'vide' and 'fps' not in r and tt:
+                esc = struct.unpack('>I', le(md[0] + (20 if le(md[0], 1) == b'\x01' else 12), 4))[0]
+                n = struct.unpack('>I', le(tt[0] + 4, 4))[0]; d = le(tt[0] + 8, min(n, 2000000) * 8); q = s = 0
+                for c, v in struct.iter_unpack('>II', d[:len(d) // 8 * 8]): q += c; s += c * v
+                if q and s:
+                    v = q * esc / s; perto = min((24000/1001, 24, 25, 30000/1001, 30, 50, 60000/1001, 60, 120), key=lambda z: abs(z - v))
+                    r['fps'] = round(perto if abs(perto - v) / v < .01 else v, 4)
+    return r
+
+def adobe():
+    """programas da Adobe instalados neste computador, o mais novo de cada"""
+    r = {}
+    for k, m in (('premiere', 'Adobe Premiere*'), ('after', 'Adobe After Effects*')):
+        a = [x for x in glob.glob(f'/Applications/{m}/{m}.app') + glob.glob(f'/Applications/{m}.app') if 'Render' not in x]
+        if a: r[k] = sorted(a)[-1]
+    return r
 
 class H(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
@@ -42,7 +96,12 @@ class H(BaseHTTPRequestHandler):
                 return sorted(r, key=lambda x: -x['em'])
             pj = [f[:-5] for f in os.listdir(os.path.join(BASE, 'projetos')) if f.endswith('.json')]
             pj.sort(key=lambda n: -os.stat(self.proj(n)).st_mtime)
-            return self.js({'midias': ls('midias'), 'exportados': ls('exportados'), 'projetos': pj})
+            return self.js({'midias': ls('midias'), 'exportados': ls('exportados'), 'projetos': pj, 'adobe': {k: os.path.basename(v)[:-4] for k, v in adobe().items()}})
+        if p == '/api/ficha':
+            f = local(parse_qs(urlsplit(self.path).query).get('src', [''])[0])
+            if not f: return self.js({'erro': 'nada aqui'}, 404)
+            try: return self.js(ficha(f))
+            except Exception: return self.js({})
         if p.startswith('/api/projeto/'):
             f = self.proj(p[13:])
             if not os.path.exists(f): return self.js({'rev': None}, 404)
@@ -89,6 +148,35 @@ class H(BaseHTTPRequestHandler):
             if atual != base: return self.js({'erro': 'mudou', 'rev': atual}, 409)
             json.loads(corpo); tmp = f + '.tmp'; open(tmp, 'wb').write(corpo); os.replace(tmp, f)
             return self.js({'rev': str(os.stat(f).st_mtime_ns)})
+        if p.startswith('/api/adobe/'):
+            partes = [limpo(x) for x in p[11:].split('/')]; raiz = os.path.join(BASE, 'exportados')
+            if len(partes) == 1:  # pasta nova, com as mídias dentro
+                lista = [(local(m['src']), limpo(m['nome'])) for m in json.loads(self.rfile.read(n))['midias']]
+                if any(not a for a, _ in lista): return self.js({'erro': 'Não achei um dos arquivos do projeto.'}, 404)
+                nome = livre(raiz, partes[0]); pasta = os.path.join(raiz, nome); os.makedirs(os.path.join(pasta, 'midias'))
+                for a, b in lista:
+                    alvo = os.path.join(pasta, 'midias', b)
+                    # clone do Mac: instantâneo e sem ocupar espaço novo; se não der, copia de verdade
+                    if subprocess.run(['/bin/cp', '-c', a, alvo], capture_output=True).returncode:
+                        if shutil.disk_usage(raiz).free < os.path.getsize(a) + 2e9: return self.js({'erro': 'pouco espaço no Mac'}, 507)
+                        shutil.copyfile(a, alvo)
+                return self.js({'pasta': nome, 'caminho': pasta})
+            pasta = os.path.join(raiz, partes[0]); e = partes[1].lower().rsplit('.', 1)[-1]
+            if len(partes) != 2 or n > 3e8 or e not in ('xml', 'jsx', 'srt', 'txt', 'png') or not os.path.isdir(os.path.join(pasta, 'midias')):
+                self.close_connection = True; return self.js({'erro': 'nada aqui'}, 404)
+            with open(os.path.join(pasta, 'midias' if e == 'png' else '', partes[1]), 'wb') as h: h.write(self.rfile.read(n))
+            return self.js({'ok': True})
+        if p.startswith('/api/abrir/'):
+            quem, nome = (p[11:].split('/') + [''])[:2]; pasta = os.path.join(BASE, 'exportados', limpo(nome)); apps = adobe()
+            if not os.path.isdir(os.path.join(pasta, 'midias')): return self.js({'erro': 'Não achei a pasta.'}, 404)
+            arq = glob.glob(os.path.join(glob.escape(pasta), {'premiere': '*.xml', 'after': '*.jsx'}.get(quem, '-')))
+            if quem == 'pasta': cmd = ['open', pasta]
+            elif quem == 'premiere' and quem in apps and arq: cmd = ['open', '-a', apps[quem], arq[0]]
+            elif quem == 'after' and quem in apps and arq:
+                prog = os.path.basename(apps[quem])[:-4]
+                cmd = ['osascript', '-e', f'tell application "{prog}"', '-e', 'activate', '-e', 'DoScriptFile ' + json.dumps(arq[0], ensure_ascii=False), '-e', 'end tell']
+            else: return self.js({'erro': 'O programa não está instalado neste computador.'}, 404)
+            subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); return self.js({'ok': True})
         for rota, d in (('/api/midia/', 'midias'), ('/api/exportar/', 'exportados')):
             if p.startswith(rota):
                 nome = limpo(p[len(rota):])
