@@ -1,0 +1,7 @@
+# vídeos, exportações e projetos ficam só no computador de quem edita
+midias/*
+exportados/*
+projetos/*
+!*/.gitkeep
+.DS_Store
+__pycache__/

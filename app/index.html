@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Estúdio de vídeo Grupo Talks</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/app/estilo.css"></head>
+<body>
+<header id="topo">
+  <img id="logo" alt="Grupo Talks">
+  <button id="projBtn" class="proj" aria-haspopup="true"></button>
+  <span id="ultima" aria-live="polite"></span>
+  <span class="esp"></span>
+  <button class="ic" id="undo" title="Desfazer (⌘Z)"></button><button class="ic" id="redo" title="Refazer (⇧⌘Z)"></button>
+  <button class="ic" id="tema" title="Claro ou escuro"></button>
+  <button class="pri" id="exp">Exportar</button>
+</header>
+<nav id="trilho" aria-label="Ferramentas"></nav>
+<aside id="bib" aria-label="Biblioteca"></aside>
+<main id="palco">
+  <div id="barraPalco"></div>
+  <div id="area"><div id="quadro"><canvas id="tela"></canvas><div id="sel" hidden><i class="gir" title="Girar"></i><i class="esc" title="Tamanho"></i></div><i id="gx" hidden></i><i id="gy" hidden></i></div>
+  <div id="vazio" hidden><b>Comece pelo vídeo</b><p>Arraste um arquivo para cá ou escolha no Mac.</p><button class="pri" data-a="importar">Escolher vídeo</button></div></div>
+  <div id="transp"></div>
+</main>
+<aside id="insp" aria-label="Propriedades"></aside>
+<section id="linha" aria-label="Linha do tempo">
+  <div id="puxa" title="Arraste para mudar a altura"></div>
+  <div id="ferr"></div>
+  <div id="corpoL"><div id="rol"><div id="cont"><div id="regua"><canvas></canvas><div id="marcas"></div></div><div id="faixas"></div><div id="agulha"><b></b></div></div></div><div id="med"><canvas></canvas></div></div>
+</section>
+<input type="file" id="arq" multiple hidden accept="video/*,audio/*,image/*"><input type="file" id="arqSrt" hidden accept=".srt,.vtt,.txt">
+<div id="menu" hidden></div><div id="modal" hidden></div><div id="aviso" role="status"></div>
+<script src="/app/motor.js"></script><script src="/app/painel.js"></script>
+</body></html>
